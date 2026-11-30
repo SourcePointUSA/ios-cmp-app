@@ -12,7 +12,8 @@ import Didomi
 /// Consent from notices without a framework can also be reported as Global CMP.
 extension DidomiUserStatus {
     /// GDPR notice without TCF or GPP.
-    /// Read from what Didomi saved for the user: `IABTCF_gdprApplies` for TCF and `IABGPP_GppSID` for GPP.
+    /// Read from what Didomi saved for the user: `IABTCF_gdprApplies` for TCF and `IABGPP_GppSID` (sections in force) for GPP.
+    /// Didomi keeps the `IABGPP_*` keys in sync with the applicable regulation and clears them when it has no GPP.
     var isGDPROnly: Bool {
         guard DidomiUserStatus.regulationName(regulation) == Regulation.gdpr.description else {
             return false
@@ -32,6 +33,6 @@ extension DidomiUserStatus {
     }
 
     static func gppSectionIds() -> [String] {
-        (UserDefaults.standard.string(forKey: "IABGPP_GppSID") ?? "").split(separator: "_").map(String.init)
+        IABDataBuilder.gppSectionIdsInForce()
     }
 }

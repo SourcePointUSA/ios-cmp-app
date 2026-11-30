@@ -704,7 +704,7 @@ extension DidomiUserStatus {
             expirationDate: parseDateString(updated).addingYears(1),
             consentStatus: ConsentStatus(),
             webConsentPayload: nil,
-            GPPData: parseGPPData(),
+            GPPData: gppData(),
             uspStringOverride: uspString
         )
     }
@@ -750,8 +750,8 @@ extension DidomiUserStatus {
             categoriesList.append(SPConsentable(id: spPurposeId, consented: consented))
         }
 
-        // Parse consent strings from GPP data
-        let consentStrings = parseConsentStrings()
+        // Consent strings of the US sections
+        let consentStrings = usConsentStrings()
 
         return SPUSNatConsent(
             uuid: userID.isEmpty ? nil : userID,
@@ -763,7 +763,7 @@ extension DidomiUserStatus {
             categories: categoriesList,
             vendors: vendorsList,
             consentStatus: usnatConsentStatus(vendors: vendorsList, categories: categoriesList),
-            GPPData: parseGPPData()
+            GPPData: gppData()
         )
     }
 
@@ -858,121 +858,35 @@ extension DidomiUserStatus {
         return .object(data)
     }
 
-    /// The US Privacy String comes from the `uspv1` section of Didomi's GPP string, if there's one.
+    /// The US Privacy String comes from the `uspv1` section (`IABGPP_6_String`) Didomi saved, if there's one.
     /// Otherwise, from the `IABUSPrivacy_String` that Didomi writes to `UserDefaults`.
     private func usPrivacyString() -> String? {
-        let uspSectionId = 6
-        if let section = GPPString(gppString)?.sections.first(where: { $0.id == uspSectionId }), !section.value.isEmpty {
-            return section.value
+        if let section = IABDataBuilder.gppSectionStrings()[IABGPPKeys.usPrivacySectionId], !section.isEmpty {
+            return section
         }
         return UserDefaults.standard.string(forKey: "IABUSPrivacy_String")
     }
 
-    /// GPP data as exposed by Didomi's `gppString`, in the shape of the `IABGPP_*` keys of the GPP spec.
-    private func parseGPPData() -> SPJson {
-        guard let gpp = GPPString(gppString) else { return SPJson() }
-        var data: [SPJson.Key: SPJson] = [
-            SPJson.Key("IABGPP_HDR_GppString"): .string(gppString),
-            SPJson.Key("IABGPP_GppSID"): .string(gpp.sections.map { String($0.id) }.joined(separator: "_"))
-        ]
-        for section in gpp.sections {
-            data[SPJson.Key("IABGPP_\(section.id)_String")] = .string(section.value)
-        }
-        return .object(data)
+    /// GPP data as Didomi saved it, in the shape of the `IABGPP_*` keys of the GPP spec.
+    private func gppData() -> SPJson {
+        IABDataBuilder.buildGPPData()
     }
 
-    /// The US sections of Didomi's `gppString`
-    private func parseConsentStrings() -> [SPUSNatConsent.ConsentString] {
-        GPPString(gppString)?.sections.compactMap { section in
-            guard let name = GPPString.usSectionNames[section.id] else { return nil }
-            return SPUSNatConsent.ConsentString(sectionId: section.id, sectionName: name, consentString: section.value)
-        } ?? []
+    /// The US sections Didomi saved
+    private func usConsentStrings() -> [SPUSNatConsent.ConsentString] {
+        IABDataBuilder.gppSectionStrings().sorted { $0.key < $1.key }.compactMap { id, value in
+            guard let name = DidomiUserStatus.usSectionNames[id] else { return nil }
+            return SPUSNatConsent.ConsentString(sectionId: id, sectionName: name, consentString: value)
+        }
     }
 }
 
-/// Minimal parser for a GPP string: `<header>~<section>~<section>...`.
-/// The header lists the ids of the sections, in the same order they appear in the string.
-/// - SeeAlso: https://github.com/InteractiveAdvertisingBureau/Global-Privacy-Platform/blob/main/Core/Consent%20String%20Specification.md
-struct GPPString {
-    struct Section: Equatable {
-        let id: Int
-        let value: String
-    }
-
+extension DidomiUserStatus {
+    /// Names of the US sections of the GPP spec, by section id
     static let usSectionNames: [Int: String] = [
         7: "usnat", 8: "usca", 9: "usva", 10: "usco", 11: "usut", 12: "usct", 13: "usfl", 14: "usmt", 15: "usor",
         16: "ustx", 17: "usde", 18: "usia", 19: "usne", 20: "usnh", 21: "usnj", 22: "ustn", 23: "usmn"
     ]
-
-    let sections: [Section]
-
-    init?(_ gppString: String) {
-        let parts = gppString.split(separator: "~", omittingEmptySubsequences: false).map(String.init)
-        guard parts.count > 1, var bits = GPPString.bits(fromBase64URL: parts[0]) else { return nil }
-        // type (6 bits, always 3) and version (6 bits)
-        guard bits.read(6) == 3, bits.read(6) != nil, let ids = bits.readFibonacciRanges(),
-              ids.count == parts.count - 1 else { return nil }
-        sections = zip(ids, parts.dropFirst()).map { Section(id: $0, value: $1) }
-    }
-
-    private static func bits(fromBase64URL string: String) -> GPPBitReader? {
-        var base64 = string.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        while base64.count % 4 != 0 { base64 += "=" }
-        guard let data = Data(base64Encoded: base64) else { return nil }
-        return GPPBitReader(bytes: [UInt8](data))
-    }
-}
-
-struct GPPBitReader {
-    let bytes: [UInt8]
-    var position = 0
-
-    init(bytes: [UInt8]) { self.bytes = bytes }
-
-    mutating func read(_ count: Int) -> Int? {
-        guard position + count <= bytes.count * 8 else { return nil }
-        var value = 0
-        for _ in 0..<count { value = (value << 1) | readBit() }
-        return value
-    }
-
-    private mutating func readBit() -> Int {
-        let bit = Int(bytes[position / 8] >> UInt8(7 - position % 8)) & 1
-        position += 1
-        return bit
-    }
-
-    /// Fibonacci coded integer: bits are coefficients of 1, 2, 3, 5, 8..., terminated by two consecutive 1s
-    mutating func readFibonacci() -> Int? {
-        var value = 0, term = 1, next = 2, lastBit = 0
-        while position < bytes.count * 8 {
-            let bit = readBit()
-            if bit == 1 && lastBit == 1 { return value }
-            if bit == 1 { value += term }
-            lastBit = bit
-            (term, next) = (next, term + next)
-        }
-        return nil
-    }
-
-    /// 12 bit count, followed by single ids or `start..end` ranges, all as offsets from the previous id
-    mutating func readFibonacciRanges() -> [Int]? {
-        guard let count = read(12) else { return nil }
-        var ids: [Int] = []
-        var last = 0
-        for _ in 0..<count {
-            guard let isRange = read(1), let start = readFibonacci() else { return nil }
-            if isRange == 1 {
-                guard let length = readFibonacci() else { return nil }
-                ids += Array((last + start)...(last + start + length))
-                last += start + length
-            } else {
-                last += start
-                ids.append(last)
-            }
-        }
-        return ids
-    }
 }
 
 // Helper extension for SPDate
