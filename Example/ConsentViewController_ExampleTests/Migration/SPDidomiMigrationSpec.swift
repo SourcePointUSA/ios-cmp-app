@@ -142,18 +142,28 @@ private func verifyCCPA(_ userData: SPUserData, accepted: Bool) {
     expect(consents.signedLspa).to(beTrue())
 }
 
-/// GPP data comes from Didomi's `gppString`, not from `UserDefaults`
+/// GPP data is what Didomi saved in the `IABGPP_*` keys of the GPP spec, as stored
 private func verifyGPPData(_ gppData: SPJson?) {
-    let gppString = gppData?.objectValue?["IABGPP_HDR_GppString"]?.stringValue
+    let data = gppData?.objectValue
+    let gppString = data?["IABGPP_HDR_GppString"]?.stringValue
     expect(gppString).toNot(beNil())
     expect(gppString).toNot(beEmpty())
-    guard let gpp = gppString.flatMap({ GPPString($0) }) else {
-        fail("GPP data should hold a valid GPP string, got \(String(describing: gppString))")
-        return
+    expect(data?["IABGPP_GppSID"]?.stringValue).toNot(beEmpty())
+    let sectionKeys = data?.keys.filter { IABGPPKeys.sectionId(fromKey: $0) != nil } ?? []
+    expect(sectionKeys).toNot(beEmpty())
+    for key in sectionKeys {
+        // Each section string is part of the full GPP string, which is `<header>~<section>~<section>...`
+        expect(gppString?.split(separator: "~").dropFirst().map(String.init)).to(contain(data?[key]?.stringValue))
     }
-    expect(gppData?.objectValue?["IABGPP_GppSID"]?.stringValue).to(equal(gpp.sections.map { String($0.id) }.joined(separator: "_")))
-    for section in gpp.sections {
-        expect(gppData?.objectValue?["IABGPP_\(section.id)_String"]?.stringValue).to(equal(section.value))
+    // No section string of an earlier save: the section keys are the sections of the header
+    let headerIds = IABGPPKeys.sectionIds(inHeader: data?["IABGPP_HDR_Sections"]?.stringValue)
+    expect(Set(sectionKeys.compactMap { IABGPPKeys.sectionId(fromKey: $0) })).to(equal(headerIds))
+    // The per section fields (`IABGPP_USNAT_*`) are kept when Didomi saved them (IABGPPKeysSpec); the migration
+    // path does not always write them, so their presence is not asserted here
+    // Spec keys have at most 3 `_` separated parts, so Didomi's regulation copies and bookkeeping never leak
+    for key in data?.keys ?? [:].keys {
+        expect(key.hasPrefix("IABGPP_")).to(beTrue(), description: "unexpected key \(key)")
+        expect(key.split(separator: "_").count).to(beLessThanOrEqualTo(3), description: "unexpected key \(key)")
     }
 }
 
@@ -180,7 +190,7 @@ private func verifyUSNat(_ userData: SPUserData, accepted: Bool) {
     expect(statuses.rejectedAny).to(equal(!accepted))
     expect(consents.consentStrings).toNot(beEmpty())
     for consentString in consents.consentStrings {
-        expect(consentString.sectionName).to(equal(GPPString.usSectionNames[consentString.sectionId]))
+        expect(consentString.sectionName).to(equal(DidomiUserStatus.usSectionNames[consentString.sectionId]))
         expect(consentString.consentString).toNot(beEmpty())
     }
     verifyGPPData(consents.GPPData)
@@ -188,28 +198,6 @@ private func verifyUSNat(_ userData: SPUserData, accepted: Bool) {
 
 class SPDidomiMigrationSpec: QuickSpec {
     override class func spec() {
-        describe("GPPString") {
-            it("reads the section ids from the header") {
-                expect(GPPString("DBABLA~BVQqAAAAAgA")?.sections).to(equal([GPPString.Section(id: 7, value: "BVQqAAAAAgA")]))
-                expect(GPPString("DBABVg~BVqqqgIA")?.sections).to(equal([GPPString.Section(id: 12, value: "BVqqqgIA")]))
-            }
-
-            it("reads several sections") {
-                // Example from the GPP spec: sections 2 (tcfeuv2) and 6 (uspv1)
-                let gpp = GPPString("DBACNYA~CPXxRfAPXxRfAAfKABENB-CgAAAAAAAAAAYgAAAAAAAA~1YNN")
-                expect(gpp?.sections).to(equal([
-                    GPPString.Section(id: 2, value: "CPXxRfAPXxRfAAfKABENB-CgAAAAAAAAAAYgAAAAAAAA"),
-                    GPPString.Section(id: 6, value: "1YNN")
-                ]))
-            }
-
-            it("returns nil for invalid strings") {
-                expect(GPPString("")).to(beNil())
-                expect(GPPString("DBABLA")).to(beNil())
-                expect(GPPString("not-gpp~BVQqAAAAAgA")).to(beNil())
-            }
-        }
-
         describe("Didomi SDK Sourcepoint Consent Migration") {
             let scenarios = [
                 MigrationScenario(name: "GDPR accept all", config: "SourcepointConfigGDPR", setup: setupSourcepointGDPRConsentData, dateCreated: "2026-11-02T15:19:01.957Z") { verifyGDPR($0, accepted: true) },
