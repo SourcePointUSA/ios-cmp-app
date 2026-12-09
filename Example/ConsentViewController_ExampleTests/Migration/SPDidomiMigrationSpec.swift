@@ -782,11 +782,14 @@ class MockDidomiDelegate: SPDelegate {
     private var _consentReadyUserData: SPUserData?
     private var _finishedUserData: SPUserData?
     private var _actions: [SPAction] = []
+    private var _uiControllers: [UIViewController] = []
 
     var events: [Event] { lock.sync { _events } }
     var consentReadyUserData: SPUserData? { lock.sync { _consentReadyUserData } }
     var finishedUserData: SPUserData? { lock.sync { _finishedUserData } }
     var actions: [SPAction] { lock.sync { _actions } }
+    /// The view controllers the host was asked to present, in order
+    var uiControllers: [UIViewController] { lock.sync { _uiControllers } }
 
     func count(_ event: Event) -> Int {
         lock.sync { _events.filter { $0 == event }.count }
@@ -797,7 +800,10 @@ class MockDidomiDelegate: SPDelegate {
     }
 
     func onSPUIReady(_ controller: UIViewController) {
-        lock.sync { _events.append(.uiReady) }
+        lock.sync {
+            _events.append(.uiReady)
+            _uiControllers.append(controller)
+        }
     }
 
     func onAction(_ action: SPAction, from controller: UIViewController) {

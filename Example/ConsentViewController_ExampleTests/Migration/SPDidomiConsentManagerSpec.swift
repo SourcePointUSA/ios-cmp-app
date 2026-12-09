@@ -13,7 +13,7 @@ import Nimble
 import Quick
 import XCTest
 
-// swiftlint:disable force_try function_body_length line_length
+// swiftlint:disable force_try function_body_length line_length type_body_length
 
 private let config = "SourcepointConfigGDPR"
 private let gameAccountsVendor = "5ff4d000a228633ac048be41"
@@ -25,12 +25,12 @@ class SPDidomiConsentManagerSpec: QuickSpec {
         var delegate: MockDidomiDelegate!
         var manager: SPDidomiConsentManager!
 
-        func makeManager(timeout: TimeInterval? = nil) -> SPDidomiConsentManager {
+        func makeManager(timeout: TimeInterval? = nil, configFileName: String = config) -> SPDidomiConsentManager {
             let manager = SPDidomiConsentManager(
                 apiKey: "eea5ad63-29d4-4552-9dac-2edebe1fe518",
                 noticeId: "BVP3EcHb",
                 language: .BrowserDefault,
-                configFileName: config,
+                configFileName: configFileName,
                 delegate: delegate
             )
             if let timeout { manager.messageTimeoutInSeconds = timeout }
@@ -60,7 +60,12 @@ class SPDidomiConsentManagerSpec: QuickSpec {
             // Didomi is a singleton: let it finish starting up so it doesn't leak into the next test
             if manager != nil { expect(Didomi.shared.isReady()).toEventually(beTrue(), timeout: .seconds(10)) }
             BundleSwizzler.disableConfigFileRedirection()
-            if Didomi.shared.isReady() { Didomi.shared.reset() }
+            if Didomi.shared.isReady() {
+                // a UI left on screen would keep Didomi from showing the next one
+                Didomi.shared.hideNotice()
+                Didomi.shared.hidePreferences()
+                Didomi.shared.reset()
+            }
             clearConsentData()
             manager = nil
             delegate = nil
@@ -237,6 +242,162 @@ class SPDidomiConsentManagerSpec: QuickSpec {
             }
         }
 
+        describe("which errors invalidate the local consent") {
+            it("is none of Didomi's error events") {
+                let types: [DidomiErrorEventType] = [.nilProperty, .notReady, .failedAlready, .configFileError, .invalidApiKey, .errorLoadingUIResource]
+                for type in types {
+                    let error = SPError(error: SPDidomiError(DidomiErrorEvent(descriptionText: "", type: type)))
+                    expect(SPDidomiConsentManager.invalidatesLocalConsent(error)).to(beFalse())
+                }
+            }
+
+            it("is none of the timeouts and connectivity errors") {
+                let errors: [SPError] = [RenderingAppTimeoutError(), NoInternetConnection()]
+                for error in errors {
+                    expect(SPDidomiConsentManager.invalidatesLocalConsent(error)).to(beFalse())
+                }
+            }
+
+            it("is any other error") {
+                expect(SPDidomiConsentManager.invalidatesLocalConsent(SPError())).to(beTrue())
+            }
+
+            it("only recovers from initialization failures that can be temporary") {
+                func recoverable(_ type: DidomiErrorEventType) -> Bool {
+                    SPDidomiError(DidomiErrorEvent(descriptionText: "", type: type)).isRecoverableInitializationFailure
+                }
+                expect(recoverable(.configFileError)).to(beTrue())
+                expect(recoverable(.nilProperty)).to(beTrue())
+                expect(recoverable(.invalidApiKey)).to(beFalse())
+                expect(recoverable(.notReady)).to(beFalse())
+                expect(recoverable(.errorLoadingUIResource)).to(beFalse())
+            }
+        }
+
+        describe("errors that must not remove the user's consent") {
+            beforeEach {
+                manager = makeManager()
+                manager.loadMessage(forAuthId: nil, publisherData: SPPublisherData())
+                expect(delegate.count(.uiReady)).toEventually(equal(1), timeout: .seconds(10))
+                Didomi.shared.setUserAgreeToAll()
+                expect(Didomi.shared.shouldUserStatusBeCollected()).toEventually(beFalse(), timeout: .seconds(5))
+                manager.cleanUserDataOnError = true
+            }
+
+            let didomiErrorTypes: [(String, DidomiErrorEventType)] = [
+                ("nilProperty", .nilProperty), ("notReady", .notReady), ("failedAlready", .failedAlready),
+                ("configFileError", .configFileError), ("invalidApiKey", .invalidApiKey), ("errorLoadingUIResource", .errorLoadingUIResource)
+            ]
+            for (name, type) in didomiErrorTypes {
+                it("include Didomi's \(name) error, which is reported") {
+                    manager.onError(SPError(error: SPDidomiError(DidomiErrorEvent(descriptionText: name, type: type))))
+                    expect(delegate.count(.error)).toEventually(equal(1), timeout: .seconds(5))
+                    expect(Didomi.shared.shouldUserStatusBeCollected()).toNever(beTrue(), until: .seconds(1))
+                }
+            }
+
+            it("include the timeout, which is reported") {
+                manager.onError(RenderingAppTimeoutError())
+                expect(delegate.count(.error)).toEventually(equal(1), timeout: .seconds(5))
+                expect(Didomi.shared.shouldUserStatusBeCollected()).toNever(beTrue(), until: .seconds(1))
+            }
+
+            it("include connectivity errors, which are reported") {
+                manager.onError(NoInternetConnection())
+                expect(delegate.count(.error)).toEventually(equal(1), timeout: .seconds(5))
+                expect(Didomi.shared.shouldUserStatusBeCollected()).toNever(beTrue(), until: .seconds(1))
+            }
+        }
+
+        describe("when Didomi failed to initialize") {
+            // What Didomi reports when it can't fetch its configuration (e.g. offline), before it is ready
+            func configFileError() -> SPError {
+                SPError(error: SPDidomiError(DidomiErrorEvent(descriptionText: "offline", type: .configFileError)))
+            }
+
+            var initializations: [DidomiInitializeParameters]!
+
+            beforeEach {
+                initializations = []
+                manager = makeManager(timeout: 5)
+                // Didomi's own initialization keeps going in the background, this one only records the retries
+                manager.initializeDidomi = { initializations.append($0) }
+            }
+
+            it("ends the load that failed: no UI for it later and consent changes are not swallowed") {
+                manager.loadMessage(forAuthId: nil, publisherData: SPPublisherData())
+                manager.onError(configFileError())
+                expect(delegate.count(.error)).toEventually(equal(1), timeout: .seconds(5))
+
+                expect(Didomi.shared.isReady()).toEventually(beTrue(), timeout: .seconds(10))
+                // the failed load is over, so it doesn't show a notice once Didomi is ready (nor reports its timeout)
+                expect(delegate.count(.uiReady)).toNever(beGreaterThan(0), until: .seconds(2))
+                expect(delegate.count(.error)).to(equal(1))
+
+                // no load is waiting for a decision, so the changes of the consent are reported
+                Didomi.shared.setUserAgreeToAll()
+                expect(delegate.count(.consentReady)).toEventually(beGreaterThan(0), timeout: .seconds(5))
+            }
+
+            it("makes the next loadMessage initialize Didomi again with the same parameters, and show the notice") {
+                manager.loadMessage(forAuthId: nil, publisherData: SPPublisherData())
+                manager.onError(configFileError())
+                expect(delegate.count(.error)).toEventually(equal(1), timeout: .seconds(5))
+                expect(initializations).to(beEmpty())
+
+                manager.loadMessage(forAuthId: nil, publisherData: SPPublisherData())
+                expect(initializations.count).toEventually(equal(1), timeout: .seconds(5))
+                expect(initializations.first === manager.initializeParameters).to(beTrue())
+                expect(delegate.count(.uiReady)).toEventually(equal(1), timeout: .seconds(15))
+                expect(delegate.count(.error)).to(equal(1))
+            }
+
+            it("makes the next privacy manager initialize Didomi again and show the preferences once it is ready") {
+                manager.loadMessage(forAuthId: nil, publisherData: SPPublisherData())
+                manager.onError(configFileError())
+                expect(delegate.count(.error)).toEventually(equal(1), timeout: .seconds(5))
+
+                manager.loadGDPRPrivacyManager(withId: "any")
+                expect(initializations.count).toEventually(equal(1), timeout: .seconds(5))
+                expect(delegate.count(.uiReady)).toEventually(equal(1), timeout: .seconds(15))
+            }
+
+            it("is only retried once per failure") {
+                manager.loadMessage(forAuthId: nil, publisherData: SPPublisherData())
+                manager.onError(configFileError())
+                expect(delegate.count(.error)).toEventually(equal(1), timeout: .seconds(5))
+                manager.loadMessage(forAuthId: nil, publisherData: SPPublisherData())
+                manager.loadMessage(forAuthId: nil, publisherData: SPPublisherData())
+                expect(initializations.count).toEventually(equal(1), timeout: .seconds(5))
+                expect(initializations.count).toNever(beGreaterThan(1), until: .seconds(1))
+            }
+
+            it("is not retried when no retry can fix it, e.g. an invalid API key") {
+                manager.loadMessage(forAuthId: nil, publisherData: SPPublisherData())
+                manager.onError(SPError(error: SPDidomiError(DidomiErrorEvent(descriptionText: "key", type: .invalidApiKey))))
+                expect(delegate.count(.error)).toEventually(equal(1), timeout: .seconds(5))
+                manager.loadMessage(forAuthId: nil, publisherData: SPPublisherData())
+                expect(initializations.count).toNever(beGreaterThan(0), until: .seconds(1))
+            }
+        }
+
+        describe("when the consent UI is on screen, loadMessage") {
+            it("keeps the UI and its flow: no new UI, no false timeout error, nothing finished") {
+                manager = makeManager(timeout: 5)
+                manager.loadMessage(forAuthId: nil, publisherData: SPPublisherData())
+                expect(delegate.count(.uiReady)).toEventually(equal(1), timeout: .seconds(10))
+                // the host presented the UI it was handed
+                manager.isPresented = { $0 === delegate.uiControllers.first }
+                manager.messageTimeoutInSeconds = 1
+
+                // e.g. the host calls loadMessage from every viewDidAppear/onResume
+                manager.loadMessage(forAuthId: nil, publisherData: SPPublisherData())
+                expect(delegate.count(.error)).toNever(beGreaterThan(0), until: .seconds(3))
+                expect(delegate.count(.uiReady)).to(equal(1))
+                expect(delegate.count(.finished)).to(equal(0))
+            }
+        }
+
         describe("onSPFinished") {
             it("is called once, even if the notice and the preferences on top of it finish (more than once) in a row") {
                 manager = makeManager()
@@ -276,4 +437,4 @@ class SPDidomiConsentManagerSpec: QuickSpec {
     }
 }
 
-// swiftlint:enable force_try function_body_length line_length
+// swiftlint:enable force_try function_body_length line_length type_body_length
