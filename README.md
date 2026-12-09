@@ -217,6 +217,21 @@ extension ViewController: SPDelegate {
 @end
 ```
 
+## Using the Didomi-backed SDK
+
+`SPDidomiConsentManager` is a Didomi-backed implementation of `SPSDK` that ships in this pod next to `SPConsentManager`. Instead of the Sourcepoint account, property and campaigns it takes a Didomi API key and notice id:
+
+```swift
+lazy var consentManager: SPSDK = { SPDidomiConsentManager(
+    apiKey: "<didomi-api-key>",
+    noticeId: "<didomi-notice-id>",
+    configFileName: nil, // only for development and testing, a bundled Didomi configuration
+    delegate: self
+)}()
+```
+
+The delegate callbacks and `SPUserData` are the ones you already know, with some differences (for example the Privacy Manager ids and tabs are ignored, and only the regulation that applies to the user is filled). See the [migration guide](MigrationGuide.md#migrating-to-the-didomi-backed-sdk) for what changes, method by method, and [docs/didomi-integration-internals.md](docs/didomi-integration-internals.md) for how it works.
+
 ## Configure account details in `SPConsentManager`
 
 The `SpConsentManager` initializer contains your organization's account and property details. The SDK will use the details configured in `SPConsentManager` to pull in the relevant campaigns that you have set-up in the Sourcepoint portal.
