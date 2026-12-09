@@ -14,7 +14,9 @@ typealias DidomiUserStatus = CurrentUserStatus
 @objcMembers open class SPDidomiConsentManager: NSObject, SPSDK {
     public static var VERSION: String = SPConsentManager.VERSION
 
-    /// If `true`, all consent data is removed when an error happens.
+    /// If `true`, all consent data is removed when an error happens that means the consent stored locally can't be trusted.
+    /// Errors that are transient or about the setup (timeouts, no connectivity, Didomi failing to start up, ...) never remove it,
+    /// see `invalidatesLocalConsent(_:)`.
     public var cleanUserDataOnError = false
 
     /// How long (in seconds) the SDK waits, after `loadMessage`, for the consent UI to be ready (or for the SDK to find out
@@ -52,6 +54,17 @@ typealias DidomiUserStatus = CurrentUserStatus
 
     // The state below is only read and written on the main queue
     private var isDidomiReady = false
+    /// The parameters Didomi was initialized with, to initialize it again after a failed initialization
+    var initializeParameters: DidomiInitializeParameters
+    /// Starts Didomi up. A seam for the tests.
+    var initializeDidomi: (DidomiInitializeParameters) -> Void = { Didomi.shared.initialize($0) }
+    /// `true` after Didomi reported an initialization failure that can be temporary (e.g. the configuration file could not be fetched
+    /// while offline). Didomi is not ready then and the next load initializes it again, see `retryInitializationIfFailed`.
+    private var didInitializationFail = false
+    /// A privacy manager was requested while Didomi was initializing again after a failure, it is shown once Didomi is ready.
+    private var isPreferencesPending = false
+    /// `true` from the moment Didomi was initialized again after a failure until it is ready (or fails again)
+    private var isRetryingInitialization = false
     private var pendingLoadMessage: (authId: String?, loadId: Int)?
     /// Identifies the current `loadMessage` call. Callbacks of a previous (superseded or timed out) load are ignored.
     private var loadId = 0
@@ -81,17 +94,14 @@ typealias DidomiUserStatus = CurrentUserStatus
         configFileName: String?,
         delegate: SPDelegate?
     ) {
-        super.init()
-        setupDidomi(
-            parameters: DidomiInitializeParameters(
-                apiKey: apiKey,
-                noticeId: noticeId,
-                configFileName: configFileName,
-                languageCode: language.rawValue.isEmpty ? nil : language.rawValue
-            ),
-            language: language,
-            delegate: delegate
+        initializeParameters = DidomiInitializeParameters(
+            apiKey: apiKey,
+            noticeId: noticeId,
+            configFileName: configFileName,
+            languageCode: language.rawValue.isEmpty ? nil : language.rawValue
         )
+        super.init()
+        setupDidomi(parameters: initializeParameters, language: language, delegate: delegate)
     }
 
     deinit {
@@ -107,17 +117,23 @@ typealias DidomiUserStatus = CurrentUserStatus
     private func setupDidomi(parameters: DidomiInitializeParameters, language: SPMessageLanguage, delegate: SPDelegate?) {
         appDelegate = delegate
         messageLanguage = language
-        Didomi.shared.initialize(parameters)
+        initializeDidomi(parameters)
         // Didomi calls this on its own thread
         Didomi.shared.onReady { [weak self] in
             DispatchQueue.main.async {
                 guard let strongSelf = self else { return }
                 strongSelf.isDidomiReady = true
+                strongSelf.didInitializationFail = false
+                strongSelf.isRetryingInitialization = false
 
                 // If loadMessage was called before ready, process it now
                 if let pending = strongSelf.pendingLoadMessage {
                     strongSelf.pendingLoadMessage = nil
                     strongSelf.proceedLoadingMessage(authId: pending.authId, loadId: pending.loadId)
+                }
+                if strongSelf.isPreferencesPending {
+                    strongSelf.isPreferencesPending = false
+                    strongSelf.showPreferencesNow()
                 }
             }
         }
@@ -168,17 +184,26 @@ typealias DidomiUserStatus = CurrentUserStatus
     }
 
     public func loadMessage(forAuthId authId: String? = nil, publisherData: SPPublisherData? = [:]) {
-        OSLogger.standard.begin("MessageFlow")
         let publisherData = publisherData ?? [:]
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            // Typically called every time the host's screen appears. Didomi doesn't report a UI that is already on screen again,
+            // so starting a new flow would only end in a false timeout error (and in the flow of the UI being forgotten).
+            // Same as in the Android integration, it is ignored and the flow of the UI on screen goes on: no new callbacks.
+            if self.isConsentUIShowing {
+                OSLogger.standard.log("loadMessage ignored: the consent UI is already on screen")
+                return
+            }
+            OSLogger.standard.begin("MessageFlow")
             self.loadId += 1
             self.publisherData = publisherData
             self.shownUIs = []
             self.finishWorkItem?.cancel()
             self.removeSyncListener()
+            self.isPreferencesPending = false
             self.isDecidingMessage = true
             self.startMessageTimeout()
+            self.retryInitializationIfFailed()
             // Wait for Didomi to be ready before checking shouldUserStatusBeCollected
             if self.isDidomiReady {
                 self.proceedLoadingMessage(authId: authId, loadId: self.loadId)
@@ -186,6 +211,21 @@ typealias DidomiUserStatus = CurrentUserStatus
                 self.pendingLoadMessage = (authId, self.loadId)
             }
         }
+    }
+
+    /// `true` while the UI the host was asked to present (`onSPUIReady`) is on screen.
+    var isConsentUIShowing: Bool { rootUIController.map(isPresented) ?? false }
+    /// Whether the host has the UI on screen. A seam for the tests, that don't have a scene to present it in.
+    var isPresented: (UIViewController) -> Bool = { $0.isShowing }
+
+    /// Initializations that failed because of something temporary (e.g. no connectivity) are tried again by the next load,
+    /// with the parameters Didomi was first initialized with. Didomi supports it: `initialize` resets its ready and error state.
+    /// Initializing while Didomi is still starting up (no failure) would restart it, so it only runs after a failure.
+    private func retryInitializationIfFailed() {
+        guard didInitializationFail, !isDidomiReady else { return }
+        didInitializationFail = false
+        isRetryingInitialization = true
+        initializeDidomi(initializeParameters)
     }
 
     /// Didomi's equivalent to Sourcepoint's `authId` is the organization user ID. Setting it makes Didomi sync the
@@ -329,6 +369,20 @@ typealias DidomiUserStatus = CurrentUserStatus
     }
 
     private func showPreferences() {
+        let show = { [weak self] in
+            guard let self else { return }
+            // After a failed initialization the preferences wait for Didomi to start up again
+            self.retryInitializationIfFailed()
+            if self.isRetryingInitialization {
+                self.isPreferencesPending = true
+            } else {
+                self.showPreferencesNow()
+            }
+        }
+        if Thread.isMainThread { show() } else { DispatchQueue.main.async(execute: show) }
+    }
+
+    private func showPreferencesNow() {
         OSLogger.standard.begin("MessageFlow")
         Didomi.shared.showPreferences(controller: didomiContainerController)
     }
@@ -357,11 +411,40 @@ typealias DidomiUserStatus = CurrentUserStatus
         OSLogger.standard.end("MessageFlow")
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            if self.cleanUserDataOnError {
+            if self.cleanUserDataOnError, Self.invalidatesLocalConsent(error) {
                 Self.clearAllData()
             }
+            // The load (or privacy manager) the error is about is over. Without this, the SDK stays waiting for it: consent
+            // changes are held back as part of a decision that never comes and later loads wait for a ready Didomi that never is.
             self.cancelMessageTimeout()
+            self.loadId += 1
+            self.pendingLoadMessage = nil
+            self.isPreferencesPending = false
+            self.isDecidingMessage = false
+            self.removeSyncListener()
+            self.isRetryingInitialization = false
+            if !self.isDidomiReady, (error.originalError as? SPDidomiError)?.isRecoverableInitializationFailure == true {
+                self.didInitializationFail = true
+            }
             self.appDelegate?.onError?(error: error)
+        }
+    }
+
+    /// Whether `cleanUserDataOnError` removes the user's consent for the error.
+    /// Only errors that mean the consent stored locally can't be trusted do. Errors about connectivity (including timeouts,
+    /// like the one of `loadMessage`) and Didomi's own error events (see `SPDidomiError.invalidatesLocalConsent`) never do:
+    /// they are transient or about the setup, and the user's valid consent would be lost for nothing.
+    /// Mirrors the Android integration, where network related errors never clean the user's data.
+    static func invalidatesLocalConsent(_ error: SPError) -> Bool {
+        if let didomiError = error.originalError as? SPDidomiError {
+            return didomiError.invalidatesLocalConsent
+        }
+        switch error {
+        case is RenderingAppTimeoutError, is ClientRequestTimeoutError, is WebViewConnectionTimeOutError,
+             is NoInternetConnection, is GenericNetworkError:
+            return false
+        default:
+            return true
         }
     }
 
