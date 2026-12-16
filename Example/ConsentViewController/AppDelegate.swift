@@ -10,6 +10,7 @@
 
 import ConsentViewController
 import UIKit
+import WebKit
 
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -71,6 +72,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         if CommandLine.arguments.contains("-cleanAppsData") {
             AppDelegate.clearConsentUserDefaults()
+            // Web storage (cookies, local storage) outlives the data of the app, a consent of an earlier run would stay in it
+            WKWebsiteDataStore.default().removeData(
+                ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+                modifiedSince: .distantPast
+            ) {}
         }
 
         resetStoredConfig()

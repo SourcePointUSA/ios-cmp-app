@@ -25,7 +25,17 @@ class ViewController: UIViewController {
         usnatPmId: "988851"
     ))}()
 
-    lazy var consentManager: SPDidomiConsentManager = makeConsentManager()
+    private var storedConsentManager: SPDidomiConsentManager?
+
+    var consentManager: SPDidomiConsentManager {
+        get {
+            if let storedConsentManager { return storedConsentManager }
+            let manager = makeConsentManager()
+            storedConsentManager = manager
+            return manager
+        }
+        set { storedConsentManager = newValue }
+    }
 
     func makeConsentManager() -> SPDidomiConsentManager {
         SPDidomiConsentManager(
@@ -55,7 +65,10 @@ class ViewController: UIViewController {
         myVendorAcceptedLabel.accessibilityIdentifier = "customVendorLabel"
         globalcmpPMButton.isHidden = true
         preferencesPMButton.isHidden = true
-        consentManager.loadMessage(forAuthId: nil, publisherData: ["foo": AnyEncodable(99)])
+        // The tests of the web screen open it before any notice and don't want one over the entry point
+        if !CommandLine.arguments.contains("-skipInitialLoadMessage") {
+            consentManager.loadMessage(forAuthId: nil, publisherData: ["foo": AnyEncodable(99)])
+        }
         updateUI()
 
         // Listen for UserDefaults import notifications
@@ -78,6 +91,19 @@ class ViewController: UIViewController {
 
         sdkStatus = .notStarted
         updateUI()
+    }
+
+    /// Opens the screen that shares the consent with a WebView. The screen owns its SDK instance, so the one of this screen
+    /// is released first: Didomi is a singleton and two managers would both present the notice.
+    @IBAction func onWebConsentTransferTap(_ sender: Any) {
+        storedConsentManager = nil
+        let controller = WebConsentTransferViewController(config: config)
+        controller.modalPresentationStyle = .fullScreen
+        controller.onClose = { [weak self] in
+            self?.sdkStatus = .notStarted
+            self?.updateUI()
+        }
+        present(controller, animated: true)
     }
 
     @IBAction func onLoadMessagesTap(_ sender: Any) {
