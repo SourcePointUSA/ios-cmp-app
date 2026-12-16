@@ -157,6 +157,15 @@
                                             <action selector="onClearConsentTap:" destination="vXZ-lx-hvc" eventType="touchUpInside" id="z83-uH-nwW"/>
                                         </connections>
                                     </button>
+                                    <button opaque="NO" contentMode="scaleToFill" contentHorizontalAlignment="center" contentVerticalAlignment="center" buttonType="system" lineBreakMode="middleTruncation" translatesAutoresizingMaskIntoConstraints="NO" id="WcT-bu-001" userLabel="Share consent with a WebView">
+                                        <rect key="frame" x="100" y="690" width="214" height="44.5"/>
+                                        <accessibility key="accessibilityConfiguration" identifier="webConsentOpenButton"/>
+                                        <fontDescription key="fontDescription" style="UICTFontTextStyleFootnote"/>
+                                        <state key="normal" title="Share consent with a WebView"/>
+                                        <connections>
+                                            <action selector="onWebConsentTransferTap:" destination="vXZ-lx-hvc" eventType="touchUpInside" id="WcT-ac-001"/>
+                                        </connections>
+                                    </button>
                                     <stackView opaque="NO" contentMode="scaleToFill" spacingType="standard" translatesAutoresizingMaskIntoConstraints="NO" id="g5a-lI-d30" userLabel="SDK Status Stack View">
                                         <rect key="frame" x="183" y="687" width="48" height="45"/>
                                         <subviews>
@@ -177,6 +186,7 @@
                                 </subviews>
                                 <constraints>
                                     <constraint firstItem="0Jg-eO-F1M" firstAttribute="height" secondItem="cK6-8K-y3h" secondAttribute="height" id="19L-pa-N77"/>
+                                    <constraint firstItem="WcT-bu-001" firstAttribute="height" secondItem="cK6-8K-y3h" secondAttribute="height" id="WcT-co-001"/>
                                     <constraint firstItem="Cf6-CW-8f5" firstAttribute="height" secondItem="cK6-8K-y3h" secondAttribute="height" id="3BK-AU-Lnk"/>
                                     <constraint firstItem="g5a-lI-d30" firstAttribute="height" secondItem="LZQ-WU-A3m" secondAttribute="height" id="6hQ-PP-xeq"/>
                                     <constraint firstItem="G5b-My-ziW" firstAttribute="width" secondItem="Cf6-CW-8f5" secondAttribute="width" id="Abp-gu-dwQ"/>
