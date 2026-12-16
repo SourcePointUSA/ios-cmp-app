@@ -565,34 +565,25 @@ This way, if we already have consent for that token (`"JohDoe"`) we'll bring the
 
 ## Sharing consent with a `WKWebView`
 
-After going through the message and consent flow (ie. after `onConsentReady`) the SDK will store the consent data in the `UserDefaults`. That data can then be injected into `WKWebView`s so the web portion of your app doesn't show a consent dialog and it'll contain the same consent data as the native part.
+`WKWebView.preloadConsent()` shares the consent of the app with a web page, so the page does not ask the user again. With `SPDidomiConsentManager` it goes through Didomi and the page has to run the **Didomi Web SDK** (a web property migrated to Didomi); a page that still runs Sourcepoint's web SDK does not get the consent.
 
 Example:
 
 ```swift
-// somewhere earlier in your app's lifecycle
-var userConsents: SPUserData?
+let webview = WKWebView()
+webview.load(URLRequest(url: URL(string: "https://my-url.com/?_sp_pass_consent=true")!)) // the parameter can stay, the Didomi Web SDK ignores it
 
 func onSPFinished(userData: SPUserData) {
-    userConsents = userData
-}
-
-let webview = WKWebView()
-if let userConsents = userConsents {
-    webview.load(URLRequest(URL(string: "https://my-url.com/?_sp_pass_consent=true")!))
-    webview.preloadConsent(from: userConsents)
-} else {
-    webview.load(URLRequest(URL(string: "https://my-url.com/")!)) // load url without _sp_pass_consent=true
+    webview.preloadConsent()
 }
 ```
 
-Note: The desitination url needs to implement the unified script.
-
-A few remarks:
-
-1. The web content being loaded (web property) needs to share the same vendor list as the app.
-2. The vendor list's consent scope needs to be set to _Shared Site_ instead of _Single Site_
-3. Your web content needs to be loaded (or loading) on the webview and our [web SDK](https://docs.sourcepoint.com/hc/en-us/articles/8073421891091-GDPR-TCF-and-U-S-Privacy-CCPA-implementation-guide-web-) should be included in it. Furthermore, you need to add the query param `_sp_pass_consent=true` to your URL, this will signal to Sourcepoint's web SDK it needs to wait for the consent data to be injected from the native code, instead of immediately querying it from our servers.
+* The consent shared is the one Didomi holds in the app. Nothing is shared while the app has no valid consent, so the page asks the user.
+* The page that is loaded gets the consent, and so does every page the web view loads later from the same origin, before the scripts of the page run, so the notice is not decided without it. For pages of other origins, or when no page is loaded yet, use `webview.preloadConsent(allowedOrigins: ["https://www.example.com", "https://account.example.com"])`. Origins are scheme and host with an optional port, no path. The consent is never handed to origins you did not list.
+* Call it again when the consent of the app changes, and for every `WKWebView` you create. It waits for Didomi to be ready and can be called from any thread.
+* The vendors and purposes of the web property should be the same as, or a subset of, those of the app. When the web property has vendors the app does not have, its notice is shown to collect them.
+* `preloadConsent(from: SPUserData)` is **deprecated**: with `SPDidomiConsentManager` the argument is not used. With the legacy `SPConsentManager` it keeps injecting the Sourcepoint consent, for pages that run Sourcepoint's web SDK with `_sp_pass_consent=true`.
+* `SFSafariViewController`, `ASWebAuthenticationSession` and the other direction (webview to native) are not supported.
 
 ## Overwriting default language
 
