@@ -175,6 +175,20 @@ The language is resolved once, in the initializer: `language` mapped to its Dido
 
 Didomi owns consent storage. The legacy Sourcepoint state (`sp.state`) is only read by Didomi's migration at first launch, see [Existing users](#7-existing-users). Consent is also written by Didomi to the standard IAB keys in `UserDefaults`, see [Supported regulations and limits](#5-supported-regulations-and-limits).
 
+### Sharing consent with a `WKWebView`
+
+Keep calling `preloadConsent` on the web views of your app, now without an argument: `webView.preloadConsent()`. `preloadConsent(from: SPUserData)` still compiles, is **deprecated**, and with `SPDidomiConsentManager` ignores its argument (the consent is read from Didomi). It keeps the Sourcepoint behaviour only for `SPConsentManager`, where the consent has a `webConsentPayload`.
+
+The call shares the consent through Didomi ([Didomi documentation](https://developers.didomi.io/cmp/mobile-sdk/share-consent-with-webviews)): it waits for Didomi to be ready, runs the script of `Didomi.shared.getJavaScriptForWebView()` in the page that is loaded (it hides the notice of the Didomi Web SDK and sets the user status), and registers the same script as a document start `WKUserScript` so every later page gets the consent before its own scripts run. `WKUserScript` cannot be limited to origins, so the script checks `window.location.origin` itself and only runs for the origin of the page that was loaded, or for the `allowedOrigins` you pass to `preloadConsent(allowedOrigins:)`. The script carries the consent token and user id and is never handed to other origins. Details and an example: [README](README.md#sharing-consent-with-a-wkwebview).
+
+Prerequisites and limits:
+
+- **Web properties migrate before the app.** The page has to run the Didomi Web SDK. The Sourcepoint bridge (`sp.readyForConsent` / `sp.loadConsent`) is gone with Didomi: it needs the `webConsentPayload` that Didomi does not have. A page that still runs the Sourcepoint Web SDK gets no consent from the app.
+- **Which combinations work.** Web on Didomi (zero lift or not) with the app on this SDK (zero lift): supported, this is what `preloadConsent` does. Web on Didomi with the app migrated cleanly to the Didomi native SDK: supported, the app calls `getJavaScriptForWebView()` itself, so zero lift is not needed on both sides. Web still on Sourcepoint with the app on Didomi: not supported.
+- The vendors of the web property should be the same as, or a subset of, those of the app, otherwise the web notice is shown to collect the others.
+- Nothing is shared while the app has no valid consent; a script registered by an earlier call is removed.
+- Not supported: `SFSafariViewController`, `ASWebAuthenticationSession` and webview-to-native sharing.
+
 ### Google Consent Mode
 
 `googleConsentMode` on `SPGDPRConsent` is `nil`. Didomi pushes the Google Consent Mode values to Firebase itself.
@@ -203,7 +217,7 @@ Didomi owns consent storage. The legacy Sourcepoint state (`sp.state`) is only r
 
 - **Only the regulation that applies to the user is filled** (the legacy SDK returned every configured campaign). Each filled campaign has `applies == true`. `preferences` is always `nil`.
 - Before the user made a choice the campaign is an empty consent that applies.
-- **GDPR.** `uuid` is Didomi's user id. `vendorGrants` has one entry per vendor Didomi knows, including rejected ones (`granted: false`), keyed by the Sourcepoint vendor id (the Didomi id when the vendor has no Sourcepoint id); `purposeGrants` only list purposes that have a Sourcepoint id. `euconsent` is Didomi's TC string, `tcfData` has the `IABTCF_*` values (`IABTCF_gdprApplies` is always `1`). `dateCreated` is Didomi's creation date, `expirationDate` is the last update plus one year. `acceptedVendors`, `acceptedCategories`, `acceptedLegIntVendors`, `acceptedLegIntCategories` and `acceptedSpecialFeatures` are filled and sorted. `webConsentPayload` and `childPmId` are `nil`, so there is nothing for `preloadConsent` to inject.
+- **GDPR.** `uuid` is Didomi's user id. `vendorGrants` has one entry per vendor Didomi knows, including rejected ones (`granted: false`), keyed by the Sourcepoint vendor id (the Didomi id when the vendor has no Sourcepoint id); `purposeGrants` only list purposes that have a Sourcepoint id. `euconsent` is Didomi's TC string, `tcfData` has the `IABTCF_*` values (`IABTCF_gdprApplies` is always `1`). `dateCreated` is Didomi's creation date, `expirationDate` is the last update plus one year. `acceptedVendors`, `acceptedCategories`, `acceptedLegIntVendors`, `acceptedLegIntCategories` and `acceptedSpecialFeatures` are filled and sorted. `webConsentPayload` and `childPmId` are `nil`, and `preloadConsent` does not need them: it shares the consent through Didomi (see [Sharing consent with a `WKWebView`](#sharing-consent-with-a-wkwebview)).
 - **CCPA / US states / Global CMP.** `ccpa` lists the rejected vendors and categories and the status (`RejectedNone`, `RejectedSome`, `RejectedAll`). `usnat` and `globalcmp` list every vendor and category Didomi requires that has a Sourcepoint id, with `consented == false` when there is no choice. The granular statuses (sell, share, sensitive data, GPC) are not available.
 - **Consent status.** `consentStatus` is derived from the vendors and purposes. `granularStatus.previousOptInAll` and `defaultConsent` are `false`.
 - **Purposes** are reported by their Sourcepoint id (`namespaces.sp`). This needs a Didomi configuration whose purposes carry it.

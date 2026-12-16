@@ -126,6 +126,16 @@ Unknown ids are skipped silently and the call still reaches the handler. `setUse
 
 `onConsentChanged` (Didomi's `consentChangedWithObject`) calls `onConsentReady(userData:)` when Didomi is ready and no `loadMessage` is deciding. It is therefore called for the user's choice, `rejectAll`, custom consent and changes made directly on `Didomi.shared` (spec: "is called for every consent change"). Nothing holds `onSPFinished` back until Didomi has saved the consent, unlike Android's `SavedConsentGate`; the 0.5 s settle delay is a side effect that makes a stale read unlikely, **not verified**.
 
+## Sharing consent with WebViews
+
+`WKWebView.preloadConsent()` and `preloadConsent(allowedOrigins:)` (`SPWebViewExtensions.swift`) wait for `Didomi.shared.onReady`, hop to the main queue and hand the work to `WebViewConsentSharing` (`WebViewConsentSharing.swift`, specs in `Migration/WebViewConsentSharingSpec`), which has `shouldConsentBeCollected` and `getJavaScriptForWebView` injected and talks to the web view through `WebViewScriptHost`:
+
+- Nothing is shared while `shouldConsentBeCollected()` is true: the Didomi script hides the web notice and sets the user status, so running it without a choice would leave the web user unasked. A script registered by an earlier call is removed then.
+- Otherwise the script runs in the loaded page (`evaluateJavaScript`) and is registered as a `WKUserScript` at document start, in the main frame only, so it runs before the scripts of the next pages. The script queues on `window.didomiOnReady`, which the Web SDK runs before it decides on its notice. `WKUserContentController` can only remove all its scripts, so the script of the SDK is tracked with an associated object and the others are put back when it is replaced.
+- `WKUserScript` cannot be scoped to origins, so the script is wrapped in a guard on `window.location.origin`. The origins are the `allowedOrigins` of the caller, else the origin of `webView.url`, else none (only the loaded page is served): never all origins, since the script carries the consent token and user id. Origins are lowercased and stripped of trailing slashes.
+- The script is a snapshot of the consent token, so the client calls `preloadConsent` again when the consent changes.
+- The Sourcepoint bridge (`sp.readyForConsent` and `sp.loadConsent` with the `webConsentPayload`) is kept only in the deprecated `preloadConsent(from:)`, when the consent has a payload (legacy `SPConsentManager`); `SPDidomiConsentManager` consents never do.
+
 ## Mapping Didomi to `SPUserData`
 
 `DidomiUserStatus.toSourcepoint()` switches on `regulation`:
