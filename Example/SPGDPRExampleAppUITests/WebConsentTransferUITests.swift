@@ -56,6 +56,20 @@ final class WebConsentTransferUITests: XCTestCase {
         waitForPageText("vendors=")
         assertNoPageText("vendors=0")
         assertNoPageText("purposes=[]")
+
+        // The app clears its consent: pages loaded afterwards must not get the choice that is gone, even from an origin that
+        // was listed, and without calling Transfer again. What the pages stored themselves is theirs to clear, so Clear
+        // also wipes the web data of the sample (`WKWebsiteDataStore`), as the Android test clears its web storage: a page
+        // that kept its own choice there would show it instead of the shared one. The web view is not recreated, so only
+        // the SDK removing the script it added can keep the old consent out.
+        tap(app.buttons["webConsentClearButton"])
+        // Clear reloads page 1 of the first origin once the web data is gone: wait for it, so its load cannot replace the next
+        waitForPageText("webview-consent-test.example.com/page1")
+        waitForPageText("didomi ready")
+        tap(app.links["Other origin"])
+        waitForPageText("webview-consent-test-2.example.com/page3")
+        waitForPageText("purposes=[]")
+        assertPageText("vendors=0")
     }
 
     // MARK: Helpers

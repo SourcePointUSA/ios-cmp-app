@@ -101,7 +101,6 @@ class WebConsentTransferViewController: UIViewController {
         ])
     }
 
-    /// A new web view starts without the scripts `preloadConsent` added to the previous one.
     private func makeWebView() {
         webView?.removeFromSuperview()
         let webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
@@ -139,7 +138,7 @@ class WebConsentTransferViewController: UIViewController {
             modifiedSince: .distantPast
         ) { [weak self] in
             guard let self else { return }
-            self.makeWebView()
+            // The same web view is reloaded on purpose: the scripts `preloadConsent` added to it stay unless the SDK removes them
             self.loadPage(at: Self.pageOrigins[0] + "/page1")
         }
         hasConsent = false
