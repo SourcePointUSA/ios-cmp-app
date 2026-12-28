@@ -37,8 +37,10 @@ import Didomi
     /// Shares the consent of the app with the web page of this web view, through Didomi, so the page does not ask the user again.
     ///
     /// The page has to run the **Didomi Web SDK** (a web property migrated to Didomi). Pages that still run Sourcepoint's
-    /// web SDK do not get the consent. Call it after `SPDidomiConsentManager` has a consent (e.g. in `onSPFinished`), and
-    /// again whenever the consent of the app changes.
+    /// web SDK do not get the consent. Call it after `SPDidomiConsentManager` has a consent (e.g. in `onSPFinished`) and for every
+    /// web view you create: nothing survives a process restart. The SDK keeps the web views it shared with in step with the
+    /// consent of the app afterwards (the script for later pages is dropped on `clearAllData()` or when the consent has to be
+    /// collected again, and refreshed when the consent changes). A page that is already loaded keeps what the Web SDK stored itself.
     ///
     /// * The script of `Didomi.shared.getJavaScriptForWebView()` runs in the page that is loaded and is also registered to run
     ///   at document start of every later page of the **same origin**, before the scripts of the page run.
@@ -60,10 +62,7 @@ import Didomi
         Didomi.shared.onReady { [weak self] in
             DispatchQueue.main.async {
                 guard let self = self else { return }
-                WebViewConsentSharing(
-                    shouldCollectConsent: { Didomi.shared.shouldConsentBeCollected() },
-                    javaScript: { Didomi.shared.getJavaScriptForWebView() }
-                ).share(with: self, allowedOrigins: allowedOrigins)
+                WebViewConsentSharing.shared.share(with: self, allowedOrigins: allowedOrigins)
             }
         }
     }
