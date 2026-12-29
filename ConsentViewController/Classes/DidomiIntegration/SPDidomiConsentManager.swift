@@ -150,7 +150,11 @@ typealias DidomiUserStatus = CurrentUserStatus
         }
         didomiEventListener.onConsentChanged = { [weak self] in
             DispatchQueue.main.async {
-                if let strongSelf = self, strongSelf.isDidomiReady, !strongSelf.isDecidingMessage {
+                guard let strongSelf = self, strongSelf.isDidomiReady else { return }
+                // Web views loaded later get the choice as it is now (right after a reset the script is dropped), also for
+                // changes that happen while a message is being decided.
+                WebViewConsentSharing.shared.refresh()
+                if !strongSelf.isDecidingMessage {
                     strongSelf.appDelegate?.onConsentReady?(userData: strongSelf.userData)
                 }
             }
@@ -176,7 +180,7 @@ typealias DidomiUserStatus = CurrentUserStatus
     }
 
     public static func clearAllData() {
-        Didomi.shared.reset()
+        WebViewConsentSharing.shared.removeAll(thenRun: { Didomi.shared.reset() })
     }
 
     public func loadMessage(forAuthId authId: String? = nil, publisherData: [String: String]? = [:]) {
