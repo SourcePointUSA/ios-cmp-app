@@ -16,8 +16,9 @@ on:
         required: true
         default: develop
       didomi_version:
-        description: Didomi-XCFramework version to build against (empty = the one pinned in the podspec)
+        description: Didomi-XCFramework version to build against
         required: false
+        default: 2.55.1
 
 concurrency:
   group: sample-app-ipa-${{ inputs.branch || github.head_ref }}
@@ -41,7 +42,8 @@ jobs:
       - run: sudo xcode-select -s /Applications/Xcode_26.4.1.app
       - name: Build the unsigned .ipa
         env:
-          DIDOMI_VERSION: ${{ inputs.didomi_version }}
+          # The branches use Didomi APIs newer than the version pinned in the podspec (2.53.1). Drop the default once it is bumped.
+          DIDOMI_VERSION: ${{ inputs.didomi_version || '2.55.1' }}
           PROJECT_ROOT: ${{ github.workspace }}
         run: ci/.github/scripts/build_sample_app_ipa.sh build/ipa
       - uses: actions/upload-artifact@v4
