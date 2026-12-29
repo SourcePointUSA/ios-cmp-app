@@ -5,23 +5,22 @@ name: Sample app .ipa
 #   gh run download <run-id> --repo SourcePointUSA/ios-cmp-app --name SPGDPRExampleApp-ipa
 # The .ipa is unsigned, see .github/scripts/build_sample_app_ipa.sh.
 on:
+  # Every pull request, when it is opened (or reopened) and on each new commit.
+  pull_request:
+    types: [ opened, reopened, synchronize ]
+  # On demand, for any branch.
   workflow_dispatch:
     inputs:
+      branch:
+        description: Branch to build
+        required: true
+        default: develop
       didomi_version:
         description: Didomi-XCFramework version to build against (empty = the one pinned in the podspec)
         required: false
-  push:
-    branches: [ didomi_integration ]
-  pull_request:
-    paths:
-      - ConsentViewController/**
-      - Example/**
-      - ConsentViewController.podspec
-      - .github/scripts/build_sample_app_ipa.sh
-      - .github/workflows/sample-app-ipa.yml
 
 concurrency:
-  group: sample-app-ipa-${{ github.ref }}
+  group: sample-app-ipa-${{ inputs.branch || github.head_ref }}
   cancel-in-progress: true
 
 jobs:
@@ -29,12 +28,22 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 45
     steps:
+      # The project to build: the branch asked for on demand, the pull request otherwise.
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+      # The build script comes from the commit of this workflow, so any branch can be built, including ones without it.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: ci
+          sparse-checkout: .github/scripts
       - run: sudo xcode-select -s /Applications/Xcode_26.4.1.app
       - name: Build the unsigned .ipa
         env:
           DIDOMI_VERSION: ${{ inputs.didomi_version }}
-        run: .github/scripts/build_sample_app_ipa.sh build/ipa
+          PROJECT_ROOT: ${{ github.workspace }}
+        run: ci/.github/scripts/build_sample_app_ipa.sh build/ipa
       - uses: actions/upload-artifact@v4
         with:
           name: SPGDPRExampleApp-ipa
@@ -45,7 +54,7 @@ jobs:
         run: |
           {
             echo "### Sample app .ipa"
-            echo "Commit: \`${{ github.event.pull_request.head.sha || github.sha }}\` (unsigned)"
+            echo "Branch: \`${{ inputs.branch || github.head_ref }}\`, commit: \`$(git rev-parse HEAD)\` (unsigned)"
             echo
             echo "    gh run download ${{ github.run_id }} --repo ${{ github.repository }} --name SPGDPRExampleApp-ipa"
           } >> "$GITHUB_STEP_SUMMARY"

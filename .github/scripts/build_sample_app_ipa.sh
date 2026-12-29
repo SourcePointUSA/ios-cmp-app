@@ -6,11 +6,12 @@
 # themselves (e.g. BrowserStack) or for a signing step that runs afterwards.
 #
 # Usage: [DIDOMI_VERSION=x.y.z] .github/scripts/build_sample_app_ipa.sh [output directory, default build/ipa]
+#   PROJECT_ROOT: the project to build, defaults to the repository this script is in.
 #   DIDOMI_VERSION: builds against this Didomi-XCFramework version instead of the one pinned in the podspec (the
 #   podspec is edited in the working copy only). Needed while the branch uses Didomi APIs newer than the pinned version.
 set -eo pipefail
 
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+ROOT="${PROJECT_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
 OUTPUT="${1:-$ROOT/build/ipa}"
 case "$OUTPUT" in /*) ;; *) OUTPUT="$PWD/$OUTPUT" ;; esac
 ARCHIVE="$ROOT/build/SPGDPRExampleApp.xcarchive"
