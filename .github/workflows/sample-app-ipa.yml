@@ -1,0 +1,62 @@
+name: Sample app .ipa
+
+# Builds the sample app (SPGDPRExampleApp) and publishes the .ipa as a workflow artifact, so QA (or a QA agent) can
+# download it and run it on a device:
+#   gh run download <run-id> --repo SourcePointUSA/ios-cmp-app --name SPGDPRExampleApp-ipa
+# The .ipa is unsigned, see .github/scripts/build_sample_app_ipa.sh.
+on:
+  # Every pull request, when it is opened (or reopened) and on each new commit.
+  pull_request:
+    types: [ opened, reopened, synchronize ]
+  # On demand, for any branch.
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch to build
+        required: true
+        default: develop
+      didomi_version:
+        description: Didomi-XCFramework version to build against
+        required: false
+        default: 2.55.1
+
+concurrency:
+  group: sample-app-ipa-${{ inputs.branch || github.head_ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ipa:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      # The project to build: the branch asked for on demand, the pull request otherwise.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+      # The build script comes from the commit of this workflow, so any branch can be built, including ones without it.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: ci
+          sparse-checkout: .github/scripts
+      - run: sudo xcode-select -s /Applications/Xcode_26.4.1.app
+      - name: Build the unsigned .ipa
+        env:
+          # The branches use Didomi APIs newer than the version pinned in the podspec (2.53.1). Drop the default once it is bumped.
+          DIDOMI_VERSION: ${{ inputs.didomi_version || '2.55.1' }}
+          PROJECT_ROOT: ${{ github.workspace }}
+        run: ci/.github/scripts/build_sample_app_ipa.sh build/ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SPGDPRExampleApp-ipa
+          path: build/ipa/SPGDPRExampleApp.ipa
+          if-no-files-found: error
+          retention-days: 14
+      - name: Summary
+        run: |
+          {
+            echo "### Sample app .ipa"
+            echo "Branch: \`${{ inputs.branch || github.head_ref }}\`, commit: \`$(git rev-parse HEAD)\` (unsigned)"
+            echo
+            echo "    gh run download ${{ github.run_id }} --repo ${{ github.repository }} --name SPGDPRExampleApp-ipa"
+          } >> "$GITHUB_STEP_SUMMARY"

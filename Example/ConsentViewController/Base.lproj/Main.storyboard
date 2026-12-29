@@ -11,7 +11,7 @@
         <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
     </dependencies>
     <scenes>
-        <!--View Controller-->
+        <!--Example App-->
         <scene sceneID="ufC-wZ-h7g">
             <objects>
                 <viewController id="vXZ-lx-hvc" customClass="ViewController" customModule="SPGDPRExampleApp" customModuleProvider="target" sceneMemberID="viewController">
@@ -20,7 +20,7 @@
                         <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMaxX="YES" flexibleMinY="YES" flexibleMaxY="YES"/>
                         <subviews>
                             <stackView opaque="NO" contentMode="scaleToFill" axis="vertical" alignment="center" spacingType="standard" translatesAutoresizingMaskIntoConstraints="NO" id="oRm-6q-XKe">
-                                <rect key="frame" x="0.0" y="82" width="414" height="732"/>
+                                <rect key="frame" x="0.0" y="68" width="414" height="760"/>
                                 <subviews>
                                     <stackView opaque="NO" contentMode="scaleToFill" spacingType="standard" translatesAutoresizingMaskIntoConstraints="NO" id="cK6-8K-y3h" userLabel="IDFA Stack View">
                                         <rect key="frame" x="179" y="0.0" width="56.5" height="45"/>
@@ -183,6 +183,7 @@
                                     <constraint firstItem="0Jg-eO-F1M" firstAttribute="height" secondItem="NqR-fe-FML" secondAttribute="height" id="CcV-Ke-6QG"/>
                                     <constraint firstItem="gZl-3h-2VP" firstAttribute="height" secondItem="G5b-My-ziW" secondAttribute="height" id="Etm-PI-hHE"/>
                                     <constraint firstItem="qIY-t5-3jC" firstAttribute="height" secondItem="Cf6-CW-8f5" secondAttribute="height" id="IaW-69-Jha"/>
+                                    <constraint firstItem="qIY-t5-3jC" firstAttribute="width" secondItem="weH-h7-449" secondAttribute="width" id="JLX-su-13g"/>
                                     <constraint firstItem="6XI-VR-QYN" firstAttribute="width" secondItem="gZl-3h-2VP" secondAttribute="width" id="Jht-3W-Syr"/>
                                     <constraint firstItem="GSM-XT-D2z" firstAttribute="height" secondItem="qIY-t5-3jC" secondAttribute="height" id="KJb-aS-UuL"/>
                                     <constraint firstItem="6XI-VR-QYN" firstAttribute="height" secondItem="gZl-3h-2VP" secondAttribute="height" id="Mue-ny-IrA"/>
@@ -204,6 +205,7 @@
                             <constraint firstItem="oRm-6q-XKe" firstAttribute="centerY" secondItem="kh9-bI-dsS" secondAttribute="centerY" id="tuY-q9-kiE"/>
                         </constraints>
                     </view>
+                    <navigationItem key="navigationItem" title="Example App" id="main-nav-item"/>
                     <connections>
                         <outlet property="acceptMyVendorButton" destination="qIY-t5-3jC" id="Le4-0P-YqM"/>
                         <outlet property="ccpaPMButton" destination="Cf6-CW-8f5" id="P14-cj-ZZy"/>
@@ -259,6 +261,9 @@
     <resources>
         <systemColor name="systemBackgroundColor">
             <color white="1" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
+        </systemColor>
+        <systemColor name="systemBlueColor">
+            <color red="0.0" green="0.53333333333333333" blue="1" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
         </systemColor>
         <systemColor name="systemRedColor">
             <color red="1" green="0.2196078431372549" blue="0.23529411764705882" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
