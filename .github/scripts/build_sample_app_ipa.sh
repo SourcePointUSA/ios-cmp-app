@@ -8,7 +8,7 @@
 # Usage: [DIDOMI_VERSION=x.y.z] .github/scripts/build_sample_app_ipa.sh [output directory, default build/ipa]
 #   PROJECT_ROOT: the project to build, defaults to the repository this script is in.
 #   DIDOMI_VERSION: builds against this Didomi-XCFramework version instead of the one pinned in the podspec (the
-#   podspec is edited in the working copy only). Needed while the branch uses Didomi APIs newer than the pinned version.
+#   podspec is edited in the working copy only). Ignored when the podspec has no Didomi dependency (e.g. develop). Needed while the branch uses Didomi APIs newer than the pinned version.
 set -eo pipefail
 
 ROOT="${PROJECT_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
@@ -22,7 +22,7 @@ mkdir -p "$OUTPUT/Payload"
 
 cd "$ROOT/Example"
 # The checked in Pods.xcodeproj lags behind the sources (files added or removed since the last `pod install`).
-if [ -n "$DIDOMI_VERSION" ]; then
+if [ -n "$DIDOMI_VERSION" ] && grep -q "Didomi-XCFramework" ../ConsentViewController.podspec; then
   sed -i.bak -E "s/('Didomi-XCFramework', *')[^']+'/\\1$DIDOMI_VERSION'/" ../ConsentViewController.podspec
   rm ../ConsentViewController.podspec.bak
   pod update Didomi-XCFramework
