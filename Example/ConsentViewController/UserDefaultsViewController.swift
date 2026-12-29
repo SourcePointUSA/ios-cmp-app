@@ -205,8 +205,11 @@ class UserDefaultsViewController: UIViewController {
         // Reload the data
         loadUserDefaults()
 
-        // Post notification to inform other view controllers that data was imported
-        NotificationCenter.default.post(name: NSNotification.Name("UserDefaultsDataImported"), object: nil)
+        // Post notification after a delay to ensure UserDefaults data is fully persisted
+        // before any listeners (like Didomi SDK re-initialization) try to read it
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            NotificationCenter.default.post(name: NSNotification.Name("UserDefaultsDataImported"), object: nil)
+        }
 
         // Show success message
         let successAlert = UIAlertController(
